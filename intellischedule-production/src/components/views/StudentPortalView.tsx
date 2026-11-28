@@ -534,7 +534,7 @@ export function StudentPortalView() {
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                               <div className="space-y-1">
                                 <div className="font-bold text-stone-900 dark:text-zinc-100 text-sm">
-                                  {opt.timeSlotLabel}
+                                  {opt.day} · {opt.timeSlotLabel}
                                 </div>
                                 <div className="text-xs text-stone-500 dark:text-zinc-400">
                                   {percentage}% of students selected this option

@@ -92,12 +92,47 @@ function MainLayout() {
   );
 }
 
+class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean; message: string }> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Unexpected application error.' };
+  }
+  componentDidCatch(error: Error) {
+    console.error('[APP ERROR BOUNDARY]', error);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div role="alert" className="min-h-screen flex items-center justify-center bg-[#F7F6F2] dark:bg-[#0c0c0e] p-6">
+          <div className="max-w-md w-full rounded-2xl border border-[#E5E2D9] dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 text-center space-y-4 shadow-sm">
+            <h1 className="text-lg font-serif font-bold text-stone-900 dark:text-zinc-100">Something went wrong</h1>
+            <p className="text-xs text-stone-600 dark:text-zinc-400">{this.state.message}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-4 py-2 rounded-lg bg-[#8C1B2E] hover:bg-[#731625] text-white text-xs font-semibold"
+            >
+              Reload Application
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   return (
-    <ThemeProvider>
-      <AuthProvider>
-        <MainLayout />
-      </AuthProvider>
-    </ThemeProvider>
+    <AppErrorBoundary>
+      <ThemeProvider>
+        <AuthProvider>
+          <MainLayout />
+        </AuthProvider>
+      </ThemeProvider>
+    </AppErrorBoundary>
   );
 }

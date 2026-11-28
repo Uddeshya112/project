@@ -2993,13 +2993,7 @@ app.get('/api/students', requireAuth, requireRole(['SUPER_ADMIN', 'COLLEGE_ADMIN
   const search = (req.query.search as string) || '';
   const sectionId = (req.query.sectionId as string) || '';
 
-  let departmentId: string | undefined;
-  if (req.authenticatedUser?.roleCode === 'HOD') {
-    const state = supabaseStore.getBootstrapState();
-    const linkedFaculty = (state.facultyMembers || []).find((faculty: any) => faculty.id === req.authenticatedUser?.profile?.facultyId || faculty.email?.toLowerCase() === req.authenticatedUser?.email.toLowerCase());
-    departmentId = linkedFaculty?.departmentId || (state.departments || []).find((department: any) => department.id === req.authenticatedUser?.department || department.name === req.authenticatedUser?.department)?.id;
-    if (!departmentId) return res.status(403).json({ success: false, message: 'HOD account is not linked to a department.' });
-  }
+  const departmentId = typeof req.query.departmentId === 'string' && req.query.departmentId.trim() ? req.query.departmentId.trim() : undefined;
   const result = supabaseStore.queryStudents(page, limit, search, sectionId, departmentId);
   return res.json({
     success: true,
@@ -4065,7 +4059,7 @@ app.post('/api/voting/vote', requireAuth, (req: AuthenticatedRequest, res: Respo
   const state = supabaseStore.getBootstrapState();
   const poll = state.polls.find((item: any) => item.id === pollId);
   if (!poll) return res.status(404).json({ success: false, message: 'Poll not found.' });
-  if (req.authenticatedUser?.profile?.sectionId !== poll.sectionId) {
+  if (poll.sectionId !== 'ALL' && req.authenticatedUser?.profile?.sectionId !== poll.sectionId) {
     return res.status(403).json({ success: false, message: 'You may only vote in a poll for your linked section.' });
   }
 
