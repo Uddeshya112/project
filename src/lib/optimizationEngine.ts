@@ -1,4 +1,5 @@
 import { facultyTeachingCap } from './facultyWorkload';
+import { calculateHealthScore } from './recoveryEngine';
 import {
   ClassSession,
   Room,
@@ -145,6 +146,7 @@ interface InternalAllocation {
 }
 
 interface CompiledProblem {
+  academicYear: AcademicYearConfig;
   allocations: InternalAllocation[];
   slots: SlotRef[];
   rooms: Room[];
@@ -483,6 +485,7 @@ export function compileSchedulingProblem(
   courses.forEach(c => courseMap.set(c.id, c));
 
   return {
+    academicYear,
     allocations: compiledAllocations,
     slots,
     rooms: activeRooms,
@@ -521,11 +524,13 @@ export function executeOptimizationEngine(
 ): EngineResult {
   const startTime = performance.now();
   const mode = options.budgetMode || 'BALANCED';
-  const timeBudgetMs = options.timeBudgetMs || (mode === 'FAST' ? 300 : mode === 'BALANCED' ? 800 : 2000);
+  const defaultFastBudget = Math.max(300, Math.min(2500, allocations.length * 4));
+  const defaultBalancedBudget = Math.max(800, Math.min(4000, allocations.length * 6));
+  const timeBudgetMs = options.timeBudgetMs || (mode === 'FAST' ? defaultFastBudget : mode === 'BALANCED' ? defaultBalancedBudget : 3000);
   const seed = options.seed ?? 1337;
   const maxCandidates = options.maxCandidates || 3;
 
-  const prng = new SeededPRNG(seed);
+  let prng = new SeededPRNG(seed);
 
   // Convert caller-supplied immutable sessions into pinned allocation slots.
   const fixedSessionsByAllocation = new Map<number, ClassSession[]>();
@@ -732,9 +737,42 @@ export function executeOptimizationEngine(
   }
 
   const candidatesFound: GeneratedCandidate[] = [];
+  const globalDeadline = startTime + timeBudgetMs;
+  let attemptDeadline = globalDeadline;
+  let currentAttempt = 0;
+  let nodeChecks = 0;
+
+  function orderSlotsForProfile(
+    candidateSlots: number[],
+    assignedDays: Set<number>,
+    occMask: bigint
+  ) {
+    const dayPeriods: number[][] = Array.from({ length: problem.numDays }, () => []);
+    if (occMask !== 0n) {
+      for (let sIdx = 0; sIdx < totalSlots; sIdx++) {
+        if ((occMask & (1n << BigInt(sIdx))) !== 0n) {
+          const sRef = problem.slots[sIdx];
+          dayPeriods[sRef.dayIdx].push(sRef.periodIdx);
+        }
+      }
+    }
+    const slotScore = new Map<number, number>();
+    for (const sIdx of candidateSlots) {
+      const ref = problem.slots[sIdx];
+      const dayAssigned = assignedDays.has(ref.dayIdx) ? 100 : 0;
+      let minDist = 99;
+      for (const p of dayPeriods[ref.dayIdx]) {
+        const d = Math.abs(p - ref.periodIdx);
+        if (d < minDist) minDist = d;
+      }
+      const adjScore = minDist === 1 ? 0 : minDist === 99 ? 2 : minDist + 1;
+      slotScore.set(sIdx, dayAssigned + adjScore);
+    }
+    candidateSlots.sort((a, b) => (slotScore.get(a) ?? 99) - (slotScore.get(b) ?? 99));
+  }
 
   function solvePhaseA(allocOrderIdx: number, activeAllocIdx?: number): boolean {
-    if (performance.now() - startTime > timeBudgetMs) {
+    if ((++nodeChecks & 63) === 0 && performance.now() > attemptDeadline) {
       return false; // Time limit
     }
 
@@ -923,57 +961,13 @@ export function executeOptimizationEngine(
         assignedDays.add(problem.slots[item.slotIdx].dayIdx);
       }
 
-      // Profile-guided heuristic slot ordering
       const activeProfile = options.optimizationProfile || 'BALANCED';
-      if (activeProfile === 'STUDENT_FOCUSED') {
-        candidateSlots.sort((a, b) => {
-          const refA = problem.slots[a];
-          const refB = problem.slots[b];
-          const dayAAssigned = assignedDays.has(refA.dayIdx) ? 1 : 0;
-          const dayBAssigned = assignedDays.has(refB.dayIdx) ? 1 : 0;
-          if (dayAAssigned !== dayBAssigned) return dayAAssigned - dayBAssigned;
-
-          // Adjacency to section's existing slots on that day
-          let minDistA = 99;
-          let minDistB = 99;
-          for (let sIdx = 0; sIdx < totalSlots; sIdx++) {
-            if ((sectionWholeOccupancy[secIdx] & (1n << BigInt(sIdx))) !== 0n) {
-              const sRef = problem.slots[sIdx];
-              if (sRef.dayIdx === refA.dayIdx) {
-                minDistA = Math.min(minDistA, Math.abs(sRef.periodIdx - refA.periodIdx));
-              }
-              if (sRef.dayIdx === refB.dayIdx) {
-                minDistB = Math.min(minDistB, Math.abs(sRef.periodIdx - refB.periodIdx));
-              }
-            }
-          }
-          const scoreA = minDistA === 1 ? 0 : minDistA === 99 ? 2 : minDistA + 1;
-          const scoreB = minDistB === 1 ? 0 : minDistB === 99 ? 2 : minDistB + 1;
-          return scoreA - scoreB;
-        });
-      } else if (activeProfile === 'FACULTY_FOCUSED') {
-        candidateSlots.sort((a, b) => {
-          const refA = problem.slots[a];
-          const refB = problem.slots[b];
-
-          // Adjacency to faculty's existing slots on that day
-          let minDistA = 99;
-          let minDistB = 99;
-          for (let sIdx = 0; sIdx < totalSlots; sIdx++) {
-            if ((facultyOccupancy[facIdx] & (1n << BigInt(sIdx))) !== 0n) {
-              const sRef = problem.slots[sIdx];
-              if (sRef.dayIdx === refA.dayIdx) {
-                minDistA = Math.min(minDistA, Math.abs(sRef.periodIdx - refA.periodIdx));
-              }
-              if (sRef.dayIdx === refB.dayIdx) {
-                minDistB = Math.min(minDistB, Math.abs(sRef.periodIdx - refB.periodIdx));
-              }
-            }
-          }
-          const scoreA = minDistA === 1 ? 0 : minDistA === 99 ? 2 : minDistA + 1;
-          const scoreB = minDistB === 1 ? 0 : minDistB === 99 ? 2 : minDistB + 1;
-          return scoreA - scoreB;
-        });
+      if (currentAttempt === 0 && (activeProfile === 'STUDENT_FOCUSED' || activeProfile === 'FACULTY_FOCUSED')) {
+        orderSlotsForProfile(
+          candidateSlots,
+          assignedDays,
+          activeProfile === 'STUDENT_FOCUSED' ? sectionWholeOccupancy[secIdx] : facultyOccupancy[facIdx]
+        );
       }
 
       for (const slotIdx of candidateSlots) {
@@ -1076,8 +1070,63 @@ export function executeOptimizationEngine(
     }
   }
 
-  // Execute Phase A Feasibility Search
-  solvePhaseA(0);
+  // Execute Phase A Feasibility Search with deterministic seeded restarts on timeout
+  const initialAllocOrder = [...searchAllocOrder];
+  const resetPhaseAState = () => {
+    facultyOccupancy.fill(0n);
+    roomOccupancy.fill(0n);
+    sectionWholeOccupancy.fill(0n);
+    subSectionOccupancy.fill(0n);
+    sectionSubgroupOccupancy.fill(0n);
+    for (let sIdx = 0; sIdx < numSections; sIdx++) sectionSubgroupCounts[sIdx].fill(0);
+    allocHoursAssigned.fill(0);
+    for (let aIdx = 0; aIdx < allocAssignedSlots.length; aIdx++) allocAssignedSlots[aIdx].length = 0;
+    searchAllocOrder.length = 0;
+    searchAllocOrder.push(...initialAllocOrder);
+
+    for (const alloc of problem.allocations) {
+      const fixedSlots = alloc.fixedSlots ?? (alloc.isPinned && alloc.pinnedSlotIdx !== undefined && alloc.pinnedRoomIdx !== undefined
+        ? [{ slotIdx: alloc.pinnedSlotIdx, roomIdx: alloc.pinnedRoomIdx }]
+        : []);
+      for (const { slotIdx: s, roomIdx: r } of fixedSlots) {
+        const bit = 1n << BigInt(s);
+        facultyOccupancy[alloc.facultyIdx] |= bit;
+        roomOccupancy[r] |= bit;
+        if (alloc.subSectionIdx !== undefined) {
+          subSectionOccupancy[alloc.subSectionIdx] |= bit;
+          sectionSubgroupCounts[alloc.sectionIdx][s]++;
+          sectionSubgroupOccupancy[alloc.sectionIdx] |= bit;
+        } else {
+          sectionWholeOccupancy[alloc.sectionIdx] |= bit;
+        }
+        allocHoursAssigned[alloc.allocIdx] += 1;
+        allocAssignedSlots[alloc.allocIdx].push({ slotIdx: s, roomIdx: r });
+      }
+    }
+  };
+
+  const maxRestarts = timeBudgetMs >= 400 ? 5 : 2;
+  for (let attempt = 0; attempt <= maxRestarts; attempt++) {
+    currentAttempt = attempt;
+    const now = performance.now();
+    const remaining = globalDeadline - now;
+    if (remaining <= 15) break;
+
+    if (attempt > 0) {
+      resetPhaseAState();
+      const restartSeed = ((seed + attempt * 7919) | 0) || 1337;
+      prng = new SeededPRNG(restartSeed);
+    }
+
+    const attemptsLeft = maxRestarts - attempt + 1;
+    const sliceMs = attempt === 0 && maxRestarts > 0
+      ? Math.min(remaining, Math.max(280, Math.floor(timeBudgetMs * 0.45)))
+      : Math.max(120, Math.floor(remaining / attemptsLeft));
+    attemptDeadline = Math.min(globalDeadline, now + sliceMs);
+
+    solvePhaseA(0);
+    if (candidatesFound.length > 0) break;
+  }
   const feasibilityTimeMs = Number((performance.now() - feasibilityStart).toFixed(2));
 
   // Phase B: Local Search Soft Constraint Optimization (if budget allows and feasible solution exists)
@@ -1096,7 +1145,7 @@ export function executeOptimizationEngine(
   const totalTimeMs = Number((performance.now() - startTime).toFixed(2));
 
   // Sort candidates by lowest soft penalty (highest quality)
-  candidatesFound.sort((a, b) => b.healthScore - a.healthScore);
+  candidatesFound.sort((a, b) => (b.healthScore - a.healthScore) || (a.softPenalty.totalPenalty - b.softPenalty.totalPenalty));
 
   const bestCandidate = candidatesFound[0];
 
@@ -1200,8 +1249,15 @@ function buildCandidateFromState(
   const totalRequestedHours = problem.allocations.reduce((sum, a) => sum + a.requiredHours, 0);
   const softPenalty = calculateSoftPenalties(sessions, problem, profile);
 
-  // Health Score: 100 - softPenalty.totalPenalty, clamped to [10, 100]
-  const healthScore = Math.max(10, Math.min(100, Math.round(100 - softPenalty.totalPenalty)));
+  // Unified 0-100 Health Score (consistent with recoveryEngine & dashboard KPIs)
+  const healthScore = calculateHealthScore(
+    sessions,
+    problem.rooms,
+    problem.faculty,
+    problem.sections,
+    problem.courses,
+    problem.academicYear
+  ).overallScore;
 
   return {
     candidateId: `cand-v${candidateNum}`,
@@ -1586,7 +1642,6 @@ function optimizeCandidatesPhaseB(
       // Evaluate new soft penalties
       const newBreakdown = calculateSoftPenalties(neighborSessions, problem, profile);
       const newPenalty = newBreakdown.totalPenalty;
-      const newScore = Math.max(10, Math.min(100, Math.round(100 - newPenalty)));
 
       const deltaPenalty = newPenalty - currentPenalty;
 
@@ -1594,13 +1649,11 @@ function optimizeCandidatesPhaseB(
       if (deltaPenalty < 0 || (temperature > minTemperature && Math.exp(-deltaPenalty / temperature) > prng.next())) {
         currentSessions = neighborSessions;
         currentPenalty = newPenalty;
-        currentScore = newScore;
         stagnantIterations = 0;
 
-        if (newPenalty < bestPenalty || newScore > bestScore) {
+        if (newPenalty < bestPenalty) {
           bestSessions = neighborSessions;
           bestPenalty = newPenalty;
-          bestScore = newScore;
           bestBreakdown = newBreakdown;
         }
       } else {
@@ -1617,9 +1670,16 @@ function optimizeCandidatesPhaseB(
       }
     }
 
-    // Assign best found solution
+    // Assign best found solution and recompute unified 0-100 health score
     candidate.sessions = bestSessions;
-    candidate.healthScore = bestScore;
+    candidate.healthScore = calculateHealthScore(
+      bestSessions,
+      problem.rooms,
+      problem.faculty,
+      problem.sections,
+      problem.courses,
+      problem.academicYear
+    ).overallScore;
     candidate.softPenalty = bestBreakdown;
   }
 }

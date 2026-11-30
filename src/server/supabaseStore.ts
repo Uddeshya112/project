@@ -94,6 +94,17 @@ class SupabaseRelationalStore {
   private constraints: Map<string, AcademicConstraint> = new Map();
   private versions: TimetableVersion[] = [];
   private versionHealthCache = new WeakMap<TimetableVersion, { sessions: ClassSession[]; score: ReturnType<typeof calculateHealthScore> }>();
+
+  private computeLiveHealthScore(sessions: ClassSession[] = this.activeSessions): number {
+    return calculateHealthScore(
+      sessions,
+      [...this.rooms.values()],
+      [...this.facultyMembers.values()],
+      [...this.groups.values()],
+      [...this.courses.values()],
+      this.academicYear
+    ).overallScore;
+  }
   private activeSessions: ClassSession[] = [];
   private notifications: NotificationItem[] = [];
   private auditEvents: AuditLog[] = [];
@@ -268,7 +279,7 @@ class SupabaseRelationalStore {
             createdBy: 'Third-Year Dataset Import',
             isPublished: true,
             status: 'Published',
-            healthScore: 98,
+            healthScore: this.computeLiveHealthScore(this.activeSessions),
             sessions: [...this.activeSessions],
           } as TimetableVersion,
         ];
@@ -1439,7 +1450,7 @@ class SupabaseRelationalStore {
       changeSummary: `Added ${input.courseId} for ${input.sectionId} on ${input.day} at ${input.timeSlotId}.`,
       reason: 'Manual class assignment',
       isPublished: false,
-      healthScore: 98,
+      healthScore: this.computeLiveHealthScore(this.activeSessions),
       sessions: this.activeSessions,
     });
     this.logAudit(userId, 'CLASS_SESSION_ADDED', 'ClassSession', session.id,
@@ -1553,7 +1564,7 @@ class SupabaseRelationalStore {
       changeSummary: `${courseObj?.code || targetSession.courseId} moved from ${oldDay} ${oldSlot} to ${targetDay} ${targetTimeSlotId} in ${roomObj?.name || targetRoomId}`,
       reason,
       isPublished: false,
-      healthScore: 98,
+      healthScore: this.computeLiveHealthScore(this.activeSessions),
       sessions: this.activeSessions,
     };
     this.versions.unshift(newVersion);
@@ -1634,7 +1645,7 @@ class SupabaseRelationalStore {
       changeSummary: `Swapped sessions between ${sessA.courseId} and ${sessB.courseId}`,
       reason,
       isPublished: false,
-      healthScore: 98,
+      healthScore: this.computeLiveHealthScore(this.activeSessions),
       sessions: this.activeSessions,
     };
     this.versions.unshift(newVersion);
