@@ -492,7 +492,8 @@ export function TimetableProvider({ children }: { children: React.ReactNode }) {
     if (typeof window !== 'undefined' && typeof EventSource !== 'undefined') {
       try {
         const sseToken = getAuthToken();
-        const sseUrl = sseToken ? `/api/events/stream?token=${encodeURIComponent(sseToken)}` : '/api/events/stream';
+        const sseBase = apiUrl('/api/events/stream');
+        const sseUrl = sseToken ? `${sseBase}?token=${encodeURIComponent(sseToken)}` : sseBase;
         eventSource = new EventSource(sseUrl, { withCredentials: true });
         eventSource.onopen = () => {
           if (sseDisconnected) {

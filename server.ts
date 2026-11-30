@@ -2625,9 +2625,11 @@ export interface AuthenticatedRequest extends Request {
 
 export async function authenticateRequestAsync(req: Request): Promise<{ user: StoredUser; session?: StoredSession } | null> {
   const authHeader = req.headers.authorization;
+  const queryToken = req.path === '/api/events/stream' && typeof req.query?.token === 'string' ? req.query.token.trim() : '';
   const token =
     authHeader?.replace(/^Bearer\s+/i, '').trim() ||
-    (req.headers.cookie?.match(/intellischedule_session=([^;]+)/)?.[1]);
+    (req.headers.cookie?.match(/intellischedule_session=([^;]+)/)?.[1]) ||
+    queryToken;
 
   if (!token) return null;
 

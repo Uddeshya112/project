@@ -26,8 +26,17 @@ function MainLayout() {
   useEffect(() => {
     if (authStatus === 'AUTHENTICATED') {
       setShowLoginPage(false);
+      if (INITIAL_DEEP_LINK && !deepLinkConsumed) {
+        const linkedWorkspace = WORKSPACE_SLUGS[INITIAL_DEEP_LINK.split('/').filter(Boolean)[0]];
+        deepLinkConsumed = true;
+        if (linkedWorkspace && authorizedWorkspaces?.includes(linkedWorkspace)) {
+          switchWorkspace(linkedWorkspace);
+          window.history.replaceState(null, '', INITIAL_DEEP_LINK);
+          setShowWorkspacePicker(false);
+        }
+      }
     }
-  }, [authStatus]);
+  }, [authStatus, authorizedWorkspaces, switchWorkspace]);
 
   const handleLoginSuccess = (incomingWorkspaces?: WorkspaceType[]) => {
     setShowLoginPage(false);
