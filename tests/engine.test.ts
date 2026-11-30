@@ -6,6 +6,7 @@ import { validateTimetableIndependently } from '../src/lib/independentValidator'
 import { INITIAL_ACADEMIC_YEAR as AY, INITIAL_CONSTRAINTS as CN } from '../src/lib/initialData';
 import { buildDemoDataset } from '../src/server/demoData';
 import type { ClassSession, CourseAllocation, Faculty } from '../src/types';
+import { facultyTeachingPeriods } from '../src/lib/facultyWorkload';
 
 const d = buildDemoDataset();
 const totalHours = (al: CourseAllocation[]) => al.reduce((n, a) => n + a.hoursPerWeek, 0);
@@ -52,18 +53,22 @@ test('an odd-hour lab is scheduled instead of failing the whole run', () => {
   const odd = d.allocations.map((a, j) => (j === i ? { ...a, hoursPerWeek: 3 } : a));
   const r = run({}, odd);
   assert.equal(r.isFeasible, true);
-  assert.equal(r.bestCandidate!.sessions.length, 738);
+  assert.equal(r.bestCandidate!.sessions.length, totalHours(odd));
 });
 
 test('faculty protected slots are never used, including after local search', () => {
+  // Protect the slot of one real session for the faculty member who teaches it. Protecting the
+  // same slot for every faculty member at once is a different (and much harder) instance.
   const slot = run().bestCandidate!.sessions[0];
-  const prot = d.facultyMembers.map((f) => ({
-    ...f,
-    preferences: { ...f.preferences, protectedSlots: [{ day: slot.day, periodId: slot.timeSlotId, reason: 'Research' as const }] },
-  }));
+  const prot = d.facultyMembers.map((f) =>
+    f.id !== slot.facultyId
+      ? f
+      : { ...f, preferences: { ...f.preferences, protectedSlots: [{ day: slot.day, periodId: slot.timeSlotId, reason: 'Research' as const }] } },
+  );
   const r = run({ budgetMode: 'BALANCED', timeBudgetMs: 500 }, d.allocations, prot);
   assert.equal(r.isFeasible, true);
-  assert.equal(r.bestCandidate!.sessions.filter((s) => s.day === slot.day && s.timeSlotId === slot.timeSlotId).length, 0);
+  const used = r.bestCandidate!.sessions.filter((s) => s.facultyId === slot.facultyId && s.day === slot.day && s.timeSlotId === slot.timeSlotId);
+  assert.equal(used.length, 0);
 });
 
 test('locked sessions stay exactly where they were pinned', () => {
@@ -79,4 +84,19 @@ test('impossible input is reported with a diagnostic, not a silent failure', () 
   const r = run({}, al);
   assert.equal(r.isFeasible, false);
   assert.ok((r.infeasibilityDiagnostics ?? []).length > 0);
+});
+
+test('a pin on a period that does not exist is reported, not silently ignored', () => {
+  const al = d.allocations.map((a, j) => (j === 0 ? { ...a, isPinned: true, pinnedDay: 'Tuesday' as const, pinnedTimeSlotId: 'ts-3' } : a));
+  const r = run({}, al);
+  assert.equal(r.isFeasible, false);
+  assert.ok((r.infeasibilityDiagnostics ?? []).some((m) => m.includes('ts-3')));
+});
+
+test('faculty workload counts each lab period once, whatever the row shape', () => {
+  const sessions = run().bestCandidate!.sessions;
+  const facId = d.allocations.find((a) => a.sessionType === 'Lab')!.facultyId;
+  const allocated = d.allocations.filter((a) => a.facultyId === facId).reduce((n, a) => n + a.hoursPerWeek, 0);
+  assert.ok(facultyTeachingPeriods(sessions, facId) <= allocated);
+  assert.equal(facultyTeachingPeriods(d.sessions, facId), facultyTeachingPeriods(sessions, facId));
 });

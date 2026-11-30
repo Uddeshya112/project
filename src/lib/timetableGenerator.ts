@@ -324,7 +324,9 @@ export function generateTimetableFromConfiguration(
     sections,
     courses,
     constraints,
-    { budgetMode: 'FAST', timeBudgetMs: 100, seed: 1337 }
+    // A fixed 100 ms budget is too small for institution-sized inputs (447 allocations need
+    // roughly 150-300 ms), so the budget scales with problem size within [500, 5000] ms.
+    { budgetMode: 'FAST', timeBudgetMs: Math.min(5000, Math.max(500, 5 * allocations.length)), seed: 1337 }
   );
 
   if (engineResult.isFeasible && engineResult.bestCandidate) {

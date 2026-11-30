@@ -99,7 +99,7 @@ export function Sidebar({
               Thapar Timetable
             </h2>
             <p className="text-[10px] text-stone-500 dark:text-zinc-400 mt-0.5 font-medium">
-              {isStudent ? 'Student Portal' : isFaculty ? 'Faculty Portal' : isHod ? 'HOD Portal' : isAdmin ? 'Admin Console' : 'HOD & Scheduling Portal'}
+              {isStudent ? 'Student Portal' : isFaculty ? 'Faculty Portal' : isHod ? 'HOD Portal' : isAdmin ? 'Admin Console' : 'Coordinator Portal'}
             </p>
           </div>
         </div>
@@ -234,7 +234,7 @@ export function Sidebar({
               }`}
             >
               <Users className="h-4 w-4 shrink-0" />
-              <span>HOD Portal</span>
+              <span>{isCoordinator ? 'Coordinator Portal' : 'HOD Portal'}</span>
             </button>
 
             {/* 1B. TIMETABLE GENERATOR */}
@@ -389,14 +389,14 @@ export function Sidebar({
       </div>
 
       {/* Footer Settings */}
-      <div className="p-2.5 border-t border-[#E5E2D9] dark:border-zinc-800 bg-[#F4F2EC] dark:bg-zinc-950/60">
+      <div className="p-2.5 border-t border-[#3a3032] bg-transparent">
         <div className="flex items-center justify-between px-2 py-1">
           <button
             onClick={toggleTheme}
             className="flex items-center gap-1.5 text-[11px] text-stone-600 dark:text-zinc-400 hover:text-stone-900 dark:hover:text-zinc-100 transition-colors font-medium"
             title="Toggle Light / Dark Theme"
           >
-            {theme === 'dark' ? <Sun className="h-3.5 w-3.5 text-amber-400" /> : <Moon className="h-3.5 w-3.5 text-stone-600" />}
+            {theme === 'dark' ? <Sun className="h-3.5 w-3.5 text-amber-400" /> : <Moon className="h-3.5 w-3.5 text-stone-300" />}
             <span>{theme === 'dark' ? 'Light Mode' : 'Dark Mode'}</span>
           </button>
         </div>

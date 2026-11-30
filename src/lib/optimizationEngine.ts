@@ -1,3 +1,4 @@
+import { facultyTeachingCap } from './facultyWorkload';
 import {
   ClassSession,
   Room,
@@ -312,7 +313,12 @@ export function compileSchedulingProblem(
     }
 
     // Determine session duration (1 for Lecture/Tutorial, 2 or 3 for Lab blocks)
-    const durationPeriods = alloc.durationPeriods || (alloc.sessionType === 'Lab' || alloc.sessionType === 'Practical' ? (course.requiredLabsPerWeek === 3 ? 3 : 2) : 1);
+    // A block can never be longer than the hours allocated (a 2-hour lab of a course whose labs are
+    // normally 3 periods long is one 2-period block, not a 3-period block).
+    const durationPeriods = Math.max(1, Math.min(
+      alloc.durationPeriods || (alloc.sessionType === 'Lab' || alloc.sessionType === 'Practical' ? (course.requiredLabsPerWeek === 3 ? 3 : 2) : 1),
+      alloc.hoursPerWeek || 1,
+    ));
 
     // Compute contiguous multi-period blocks for Lab/Practical/Multi-period allocations
     const feasibleBlocks: number[][] = [];
@@ -373,7 +379,12 @@ export function compileSchedulingProblem(
           pinnedRoomIdx = candidateRoomsIndices[0];
         }
       } else {
+        // A pin that names a day/period outside the working grid cannot be honoured. Report it
+        // instead of silently scheduling the session somewhere else.
         isPinned = false;
+        infeasibilityReasons.push(
+          `Course ${course.code} (${faculty.name}): pinned to ${alloc.pinnedDay} ${alloc.pinnedTimeSlotId}, which is not a teaching period of the configured timetable grid.`
+        );
       }
     }
 
@@ -425,6 +436,20 @@ export function compileSchedulingProblem(
     if (totalFacHours > maxAvailableNonLunchSlots) {
       infeasibilityReasons.push(
         `Faculty ${fac?.name || facId}: Total assigned teaching hours (${totalFacHours} hrs) exceeds total available weekly teaching slots (${maxAvailableNonLunchSlots} hrs).`
+      );
+    }
+  }
+
+  // Verify each faculty member's allocated hours against their contractual teaching limit.
+  // The tighter of the designation cap and the explicit per-faculty limit applies.
+  for (const [facId, totalFacHours] of facultyHoursAccumulator.entries()) {
+    const fac = activeFaculty.find(f => f.id === facId);
+    if (!fac) continue;
+    const explicitLimit = Number(fac.maxDirectTeachingHours) || Infinity;
+    const contractLimit = Math.min(facultyTeachingCap(fac), explicitLimit);
+    if (Number.isFinite(contractLimit) && totalFacHours > contractLimit) {
+      infeasibilityReasons.push(
+        `Faculty ${fac.name || facId}: Allocated teaching hours (${totalFacHours} hrs) exceed the contractual teaching limit (${contractLimit} hrs). Reassign or reduce allocations before generating.`
       );
     }
   }
@@ -773,8 +798,11 @@ export function executeOptimizationEngine(
     const secIdx = currentAlloc.sectionIdx;
     const isSubgroupAlloc = currentAlloc.subSectionIdx !== undefined;
 
+    // A remainder shorter than one block (e.g. 3 lab hours with 2-period blocks) is placed as a
+    // single period; placing a full block would schedule more hours than were allocated.
     const isMultiPeriod =
       currentAlloc.durationPeriods > 1 &&
+      hoursNeeded >= currentAlloc.durationPeriods &&
       Boolean(currentAlloc.feasibleBlocks && currentAlloc.feasibleBlocks.length > 0);
 
     if (isMultiPeriod) {
@@ -1101,6 +1129,29 @@ export function executeOptimizationEngine(
 // ---------------------------------------------------------------------------
 // 3. Helper: Build Candidate Object & Evaluate Soft Constraints
 // ---------------------------------------------------------------------------
+
+export function contiguousRunLength(
+  assigned: { slotIdx: number; roomIdx: number }[],
+  slotIdx: number,
+  day: string,
+  problem: CompiledProblem,
+  blockLength: number,
+): number {
+  if (blockLength <= 1) return 1;
+  const sameDay = new Set(assigned.filter(o => problem.slots[o.slotIdx].day === day).map(o => o.slotIdx));
+  let start = slotIdx;
+  while (sameDay.has(start - 1)) start--;
+  let end = slotIdx;
+  while (sameDay.has(end + 1)) end++;
+  const run = end - start + 1;
+  if (run <= blockLength) return run;
+  // Several full blocks back to back: the row belongs to a block of the configured length,
+  // except a shorter tail block at the end of the run.
+  const offset = slotIdx - start;
+  const tail = run % blockLength;
+  return tail !== 0 && offset >= run - tail ? tail : blockLength;
+}
+
 function buildCandidateFromState(
   candidateNum: number,
   seed: number,
@@ -1129,7 +1180,10 @@ function buildCandidateFromState(
         roomId: room.id,
         day: slotRef.day,
         timeSlotId: slotRef.timeSlotId,
-        durationPeriods: internalAlloc.durationPeriods || 1,
+        // Rows of a multi-period allocation carry the length of the contiguous run they belong to,
+        // so a remainder shorter than a full block (e.g. the third hour of a 3-hour lab built from
+        // 2-period blocks) is not reported as an incomplete block.
+        durationPeriods: contiguousRunLength(assigned, item.slotIdx, slotRef.day, problem, internalAlloc.durationPeriods || 1),
         type: internalAlloc.sessionType as any,
         isPinned: Boolean(internalAlloc.isPinned && (
           internalAlloc.fixedSlots?.some(fixed => fixed.slotIdx === item.slotIdx && fixed.roomIdx === item.roomIdx) ||

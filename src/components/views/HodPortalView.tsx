@@ -11,6 +11,8 @@ const card = 'rounded-xl border border-[#E5E2D9] dark:border-zinc-800 bg-[#FAF9F
 export function HodPortalView() {
   const { currentUser } = useAuth();
   const { academicYear, auditLogs, courses, facultyMembers, publishStatus, sections, sessions: draftSessions, publishedSessions, versions } = useTimetable();
+  const { currentWorkspace } = useAuth();
+  const portalTitle = currentWorkspace === 'Coordinator' ? 'Coordinator Portal' : 'HOD Portal';
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const facultyId = currentUser?.facultyId;
@@ -66,7 +68,7 @@ export function HodPortalView() {
         <div className="mb-1 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#8C1B2E] dark:text-red-400">
           <Users className="h-4 w-4" aria-hidden="true" /> Department workspace
         </div>
-        <h1 className="text-2xl font-serif font-bold text-stone-900 dark:text-zinc-100 sm:text-3xl">HOD Portal</h1>
+        <h1 className="text-2xl font-serif font-bold text-stone-900 dark:text-zinc-100 sm:text-3xl">{portalTitle}</h1>
         <p className="mt-1 text-sm text-stone-600 dark:text-zinc-400">Workload balance, schedule disruptions, and timetable sign-off for your department.</p>
       </header>
 

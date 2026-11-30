@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useTimetable } from '../../context/TimetableContext';
-import { getGridCellRowSpan, isGridCellCoveredByLab } from '../../lib/timetableGridLayout';
+import { collapseExpandedBlocks, getGridCellRowSpan, isGridCellCoveredByLab } from '../../lib/timetableGridLayout';
 import { useAuth } from '../../context/AuthContext';
 import { DayOfWeek, ClassSession, Course, TimeSlot } from '../../types';
 import {
@@ -85,9 +85,9 @@ export function StudentPortalView() {
   // Whole-section sessions plus the student's own lab subgroup (every subgroup if not assigned to one).
   const sectionSessions = useMemo(
     () =>
-      sessions.filter(
+      collapseExpandedBlocks(sessions.filter(
         s => (s.sectionId === currentSection?.id || (Array.isArray((s as any).sharedSectionIds) && (s as any).sharedSectionIds.includes(currentSection?.id))) && (!subSectionId || !s.subSectionId || s.subSectionId === subSectionId),
-      ),
+      )),
     [sessions, currentSection?.id, subSectionId],
   );
 

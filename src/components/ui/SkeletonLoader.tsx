@@ -9,6 +9,13 @@ interface WorkspaceSkeletonProps {
  * session hydration or lazy workspace chunks finish loading.
  */
 export function WorkspaceSkeleton({ label = 'Loading your workspace…' }: WorkspaceSkeletonProps) {
+  // The API runs on a free hosting tier that sleeps when idle; the first request after a pause
+  // can take close to a minute. Tell the user instead of showing an unexplained blank skeleton.
+  const [slow, setSlow] = React.useState(false);
+  React.useEffect(() => {
+    const t = window.setTimeout(() => setSlow(true), 5000);
+    return () => window.clearTimeout(t);
+  }, []);
   return (
     <div
       role="status"
@@ -48,7 +55,14 @@ export function WorkspaceSkeleton({ label = 'Loading your workspace…' }: Works
         </div>
       </div>
 
-      <span className="sr-only">{label}</span>
+      <p className="text-center text-sm text-stone-600 dark:text-zinc-400">
+        {label}
+        {slow && (
+          <span className="mt-1 block text-xs text-stone-500 dark:text-zinc-500">
+            The server is waking up after a period of inactivity. This can take up to a minute on first load.
+          </span>
+        )}
+      </p>
     </div>
   );
 }

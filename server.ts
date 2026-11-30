@@ -308,6 +308,20 @@ app.options(/.*/, cors(corsOptions));
 // CSRF defence for cookie-authenticated sessions: browsers always attach an Origin header to cross-site
 // state-changing requests, so reject any whose Origin is neither same-host nor explicitly allow-listed.
 // Requests without an Origin header (curl, server-to-server, test harness) are not browser CSRF vectors.
+// The session token travels in an HttpOnly cookie. A SameSite=Lax cookie is not sent when the
+// frontend is served from a different site than the API (e.g. a Vercel frontend calling a Render
+// API directly), so only for an allow-listed cross-site browser origin is the token also returned
+// in the body, for use as a Bearer header. Same-origin and non-browser clients never receive it.
+function bearerTokenForBody(req: Request, sessionToken: string): string | undefined {
+  const origin = req.headers.origin;
+  if (!origin || !allowedOrigins.has(origin)) return undefined;
+  try {
+    return new URL(origin).host === req.headers.host ? undefined : sessionToken;
+  } catch {
+    return undefined;
+  }
+}
+
 const CSRF_SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 app.use('/api', (req: Request, res: Response, next: NextFunction) => {
   if (CSRF_SAFE_METHODS.has(req.method)) return next();
@@ -1190,7 +1204,7 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
 
     return res.json({
       success: true,
-      token: sessionToken,
+      token: bearerTokenForBody(req, sessionToken),
       message: `Welcome, ${user.name}`,
       role: roleKey,
       roleCode: user.roleCode,
@@ -1341,7 +1355,7 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
 
     return res.json({
       success: true,
-      token: sessionToken,
+      token: bearerTokenForBody(req, sessionToken),
       message: `Welcome, ${user.name}`,
       role: roleKey,
       roleCode: user.roleCode,
@@ -1424,7 +1438,7 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
 
   return res.json({
     success: true,
-    token: sessionToken,
+    token: bearerTokenForBody(req, sessionToken),
     message: `Welcome, ${user.name}`,
     role: roleKey,
     roleCode: user.roleCode,
@@ -1818,7 +1832,7 @@ app.post('/api/auth/demo-login', async (req: Request, res: Response) => {
 
   return res.json({
     success: true,
-    token: sessionToken,
+    token: bearerTokenForBody(req, sessionToken),
     message: `Authenticated as ${user.name} (${user.roleName})`,
     role: resolvedRoleKey,
     roleCode: user.roleCode,
@@ -3991,6 +4005,9 @@ app.post('/api/voting/polls', requireAuth, requireRole(['CLASS_REPRESENTATIVE', 
     if (linkedFaculty && section && section.departmentId !== linkedFaculty.departmentId) {
       return res.status(403).json({ success: false, message: 'HODs may only create polls for their department.' });
     }
+  }
+  if (sectionId !== 'ALL' && !state.sections.some((section: any) => section.id === sectionId)) {
+    return res.status(400).json({ success: false, message: 'The selected section was not found.' });
   }
   if (courseId && !state.courses.some((course: any) => course.id === courseId)) {
     return res.status(400).json({ success: false, message: 'The selected course was not found.' });

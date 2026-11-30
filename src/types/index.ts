@@ -12,7 +12,7 @@ export interface TimeSlot {
 
 export type SessionType = 'Lecture' | 'Lab' | 'Tutorial' | 'Practical' | 'Elective' | 'Makeup' | 'Seminar';
 
-export type SessionStatus = 'Planned' | 'Confirmed' | 'Published' | 'Cancelled' | 'Rescheduled' | 'Completed';
+export type SessionStatus = 'Planned' | 'Scheduled' | 'Confirmed' | 'Published' | 'Cancelled' | 'Rescheduled' | 'Makeup' | 'Completed';
 
 export type TimetablePublishStatus = 'Draft' | 'Review' | 'Approved' | 'Published';
 
@@ -198,6 +198,7 @@ export interface ClassSession {
   status: SessionStatus;
   isLocked?: boolean;
   lockReason?: string;
+  notes?: string;
   isPinned?: boolean;
   electiveGroupId?: string;
   cancellationReason?: string;

@@ -811,7 +811,7 @@ async function runFullPerformanceVerificationSuite() {
   task5Dataset.allocations[0].hoursPerWeek = 1;
   task5Dataset.allocations[0].isPinned = true;
   task5Dataset.allocations[0].pinnedDay = 'Tuesday';
-  task5Dataset.allocations[0].pinnedTimeSlotId = 'ts-3';
+  task5Dataset.allocations[0].pinnedTimeSlotId = 'P3';
   task5Dataset.allocations[0].pinnedRoomId = task5Dataset.rooms[2].id; // Hall-203 is LectureHall
 
   // 2. OnLeave faculty never scheduled: mark faculty 2 as OnLeave and reassign its allocations to faculty 3
@@ -875,7 +875,7 @@ async function runFullPerformanceVerificationSuite() {
       s => s.courseId === task5Dataset.allocations[0].courseId &&
            s.sectionId === task5Dataset.allocations[0].sectionId &&
            s.day === 'Tuesday' &&
-           s.timeSlotId === 'ts-3' &&
+           s.timeSlotId === 'P3' &&
            s.roomId === task5Dataset.rooms[2].id
     );
     pinnedPreserved = Boolean(pinnedSess);

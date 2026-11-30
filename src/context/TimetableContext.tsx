@@ -72,6 +72,7 @@ import { apiUrl } from '../lib/apiConfig';
 export type UserRole = 'Coordinator' | 'Faculty' | 'Student' | 'HOD' | 'Admin';
 export type ViewTab =
   | 'overview'
+  | 'coordinator_hub'
   | 'academic_setup'
   | 'master_excel'
   | 'academic_year'

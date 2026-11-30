@@ -506,3 +506,15 @@ export function simulateScenario(
 
   return simulation;
 }
+
+/**
+ * Urgency of a make-up task (0-100), used as syllabus urgency in the slot match score.
+ * P = min(100, 50 + 5 * credits + 15 * backlog), where backlog is the number of classes of the
+ * same course and section that are cancelled and still waiting for a make-up (this one included).
+ * Heavier courses and repeated losses therefore rank higher than a first, light cancellation.
+ */
+export function computeMakeupPriority(credits: number | undefined, backlog: number): number {
+  const c = Math.max(0, Number(credits) || 0);
+  const b = Math.max(1, backlog);
+  return Math.min(100, Math.round(50 + 5 * c + 15 * b));
+}

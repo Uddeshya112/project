@@ -207,7 +207,7 @@ export function DashboardLayout({
       case 'Student': return 'Student Portal';
       case 'CR': return 'Student Portal';
       case 'Faculty': return 'Faculty Portal';
-      case 'Coordinator': return 'HOD Portal';
+      case 'Coordinator': return 'Coordinator Portal';
       case 'Admin': return 'Admin Console';
       case 'HOD': return 'HOD Portal';
     }
@@ -254,7 +254,7 @@ export function DashboardLayout({
                     : 'text-stone-600 dark:text-zinc-300 hover:text-stone-900 dark:hover:text-white'
                 }`}
               >
-                HOD Portal
+                {currentWorkspace === 'Coordinator' ? 'Coordinator Portal' : 'HOD Portal'}
               </button>
             </div>
           )}
@@ -303,7 +303,7 @@ export function DashboardLayout({
                 className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-white dark:bg-zinc-800 border border-[#E5E2D9] dark:border-zinc-700 text-[11px] font-medium text-stone-700 dark:text-zinc-300 hover:text-stone-900 dark:hover:text-white transition-colors shadow-2xs"
               >
                 <ArrowRightLeft className="h-3 w-3 text-[#8C1B2E] dark:text-red-400" />
-                <span>{currentWorkspace === 'CR' ? 'Class Rep' : currentWorkspace === 'Coordinator' ? 'HOD' : currentWorkspace}</span>
+                <span>{currentWorkspace === 'CR' ? 'Class Rep' : currentWorkspace}</span>
                 <ChevronDown className="h-3 w-3 text-stone-400" />
               </button>
 
@@ -312,13 +312,13 @@ export function DashboardLayout({
                   <div className="px-2 py-0.5 text-[10px] font-mono text-stone-400 dark:text-zinc-500 uppercase tracking-wider">
                     Switch Workspace
                   </div>
-                  {authorizedWorkspaces.filter((ws) => !(ws === 'Coordinator' && authorizedWorkspaces.includes('HOD'))).map(ws => {
-                    const isActive = currentWorkspace === ws || (ws === 'HOD' && currentWorkspace === 'Coordinator');
+                  {authorizedWorkspaces.map(ws => {
+                    const isActive = currentWorkspace === ws;
                     return (
                     <button
                       key={ws}
                       onClick={() => {
-                        switchWorkspace(ws === 'Coordinator' ? 'HOD' : ws);
+                        switchWorkspace(ws);
                         setOpenTopbarMenu(null);
                       }}
                       className={`w-full text-left px-2 py-1 rounded-md text-xs font-medium transition-colors flex items-center justify-between ${
@@ -327,7 +327,7 @@ export function DashboardLayout({
                           : 'text-stone-700 dark:text-zinc-300 hover:bg-stone-100 dark:hover:bg-zinc-800'
                       }`}
                     >
-                      <span>{ws === 'CR' ? 'Class Representative' : ws === 'Coordinator' ? 'HOD Portal' : `${ws} Portal`}</span>
+                      <span>{ws === 'CR' ? 'Class Representative' : `${ws} Portal`}</span>
                       {isActive && <Check className="h-3.5 w-3.5 text-white" />}
                     </button>
                     );

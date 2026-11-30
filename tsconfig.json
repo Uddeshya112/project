@@ -35,5 +35,8 @@
     "server.ts",
     "tests",
     "scripts"
+  ],
+  "exclude": [
+    "tests/**/*.playwright.ts"
   ]
 }

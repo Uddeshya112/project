@@ -187,7 +187,7 @@ async function runAdversarialSuite() {
       email: injectedRegEmail,
       password: 'AttackerPassword2026!',
       role: 'COLLEGE_ADMIN',
-      roleCode: 'STUDENT',
+      roleCode: 'FACULTY',
       roleName: 'Dean of Academic Affairs',
       authorizedWorkspaces: ['Admin', 'Coordinator'],
     }),
@@ -195,9 +195,9 @@ async function runAdversarialSuite() {
   const injectData = await injectReg.json();
   // The only supported signup role is STUDENT/FACULTY/COORDINATOR. Extra client fields are ignored.
   recordTest(
-    injectReg.status === 202 && injectData.success === true && injectData.status === 'PENDING' && injectData.roleCode === 'STUDENT' && !injectData.token,
+    injectReg.status === 202 && injectData.success === true && injectData.status === 'PENDING' && injectData.roleCode === 'FACULTY' && !injectData.token,
     'Role Injection',
-    'Registration queues the requested STUDENT role and ignores injected admin fields',
+    'Registration queues the requested FACULTY role and ignores injected admin fields',
     injectReg.status,
     202
   );
@@ -206,10 +206,10 @@ async function runAdversarialSuite() {
   const approvalRes = await fetch(`${BASE_URL}/api/admin/pending-registrations/${encodeURIComponent(injectedRegEmail)}/approve`, {
     method: 'POST',
     headers: { Cookie: adminCookie, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ roleCode: 'STUDENT' }),
+    body: JSON.stringify({ roleCode: 'FACULTY' }),
   });
   const approvalData = await approvalRes.json();
-  recordTest(approvalRes.status === 200 && approvalData.user?.roleCode === 'STUDENT', 'Role Injection', 'Admin approval activates only the approved STUDENT role', approvalRes.status, 200);
+  recordTest(approvalRes.status === 200 && approvalData.user?.roleCode === 'FACULTY', 'Role Injection', 'Admin approval activates only the approved FACULTY role', approvalRes.status, 200);
 
   const injectLoginRes = await fetch(`${BASE_URL}/api/auth/login`, {
     method: 'POST',
@@ -224,9 +224,9 @@ async function runAdversarialSuite() {
     headers: { Cookie: injectedCookie },
   });
   recordTest(
-    injectLoginData.roleCode === 'STUDENT' && injectAdminAccess.status === 403,
+    injectLoginData.roleCode === 'FACULTY' && injectAdminAccess.status === 403,
     'Role Injection',
-    'Injected account blocked from admin endpoints and enforced as STUDENT role',
+    'Injected account blocked from admin endpoints and enforced as FACULTY role',
     injectAdminAccess.status,
     403
   );
@@ -306,13 +306,16 @@ async function runAdversarialSuite() {
 
   // 7.3 Faculty cancels class session for recovery
   // Fetch active session from bootstrap to guarantee valid session ID
-  const bootstrapRes = await fetch(`${BASE_URL}/api/academic/bootstrap`, {
-    headers: { Cookie: facultyCookie },
+  // The seeded persona a.sharma@thapar.edu is not linked to a faculty record of the loaded
+  // dataset, so the demo Faculty persona (linked through profile.facultyId) is used instead.
+  const demoFacultyLogin = await fetch(`${BASE_URL}/api/auth/demo-login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ roleKey: 'Faculty' }),
   });
-  const bootstrapData = await bootstrapRes.json();
-  const facultyProfile = (bootstrapData.facultyMembers || []).find(
-    (f: any) => String(f.email || '').toLowerCase() === 'a.sharma@thapar.edu'
-  );
+  const demoFacultyData = await demoFacultyLogin.json();
+  const demoFacultyCookie = sessionCookieFrom(demoFacultyLogin);
+  const facultyProfile = demoFacultyData.user?.profile?.facultyId ? { id: demoFacultyData.user.profile.facultyId } : undefined;
   const generatedSessionList = (coordGenData.routines || []).flatMap((r: any) => Array.isArray(r.sessions) ? r.sessions : []);
   const versionsRes = await fetch(`${BASE_URL}/api/timetable/versions`, {
     headers: { Cookie: facultyCookie },
@@ -327,7 +330,7 @@ async function runAdversarialSuite() {
 
   const facultyCancel = await fetch(`${BASE_URL}/api/recovery/cancel-class`, {
     method: 'POST',
-    headers: { Cookie: facultyCookie, 'Content-Type': 'application/json' },
+    headers: { Cookie: demoFacultyCookie, 'Content-Type': 'application/json' },
     body: JSON.stringify({ sessionId: sessionToCancel, reason: 'Conference Attendance' }),
   });
   recordTest(facultyCancel.status === 200, 'Authorized Role', 'Faculty successfully initiates class cancellation', facultyCancel.status, 200);

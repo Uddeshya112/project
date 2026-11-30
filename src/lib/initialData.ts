@@ -32,6 +32,13 @@ export interface StudentRecord {
   batch: string;
   elective?: string;
   secondElective?: string;
+  // Fields present in the imported dataset and the spreadsheet import/export format.
+  studentId?: string;
+  programCode?: string;
+  batchYear?: number;
+  sectionName?: string;
+  subSectionId?: string;
+  subSectionName?: string;
 }
 
 const ds = thirdYearDataset as unknown as {

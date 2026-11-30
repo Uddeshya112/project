@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { collapseExpandedBlocks } from '../../lib/timetableGridLayout';
 import { useTimetable } from '../../context/TimetableContext';
 import { useAuth } from '../../context/AuthContext';
 import type { DayOfWeek, TimeSlot } from '../../types';
@@ -170,7 +171,7 @@ export function FacultyPortalView() {
     );
   }
 
-  const mySessions = sessions.filter(s => s.facultyId === currentFaculty.id);
+  const mySessions = collapseExpandedBlocks(sessions.filter(s => s.facultyId === currentFaculty.id));
   const dailySessions = mySessions.filter(s => s.day === selectedDay);
   const activeHours = (match: (type: string) => boolean) => {
     const selected = mySessions.filter((session) => session.status !== 'Cancelled' && match(session.type));

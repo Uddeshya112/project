@@ -46,9 +46,9 @@ import {
   validateProposedSessionMove,
   validateProposedSessionSwap,
 } from '../lib/independentValidator';
-import { facultyTeachingCap } from '../lib/facultyWorkload';
+import { facultyTeachingCap, countScheduledPeriods } from '../lib/facultyWorkload';
 import { executeOptimizationEngine, type GeneratedCandidate } from '../lib/optimizationEngine';
-import { calculateHealthScore, checkHardConstraints, findSelfHealingRecoverySlots } from '../lib/recoveryEngine';
+import { calculateHealthScore, checkHardConstraints, findSelfHealingRecoverySlots, computeMakeupPriority } from '../lib/recoveryEngine';
 import { ExcelImportPreview } from '../lib/excelMasterService';
 
 // Initialize Supabase Client if environment variables are provided
@@ -186,7 +186,7 @@ class SupabaseRelationalStore {
     for (const section of this.groups.values()) {
       const representative = [...this.students.values()].find((student) => student.sectionId === section.id);
       if (representative && (!section.classRepresentative?.name || /^CR\s/i.test(section.classRepresentative.name))) {
-        section.classRepresentative = { name: representative.name, email: representative.email, studentId: representative.studentId };
+        section.classRepresentative = { name: representative.name, email: representative.email, studentId: representative.studentId ?? representative.rollNumber };
       }
     }
     this.allocations = asMap<CourseAllocation>(snapshot.allocations);
@@ -343,16 +343,20 @@ class SupabaseRelationalStore {
     STUDENTS.forEach(st => this.students.set(st.id, { ...st }));
     this.students.set('stu-demo-student', {
       id: 'stu-demo-student',
+      rollNumber: '102303999',
       studentId: '102303999',
       name: 'Rohan Sharma',
       email: 'student.demo@demo.thapar.local',
+      department: 'Computer Engineering',
+      departmentId: 'dept-ce-2',
       programCode: 'BTECH-CSE',
       batchYear: 2024,
       semester: 5,
       sectionId: 'sec-3c11',
-      sectionName: 'CSE-A',
-      subSectionId: 'sec-3c11',
-      subSectionName: 'A1',
+      batch: '3C1A',
+      sectionName: '3C11',
+      subSectionId: 'sec-3c11-3c1a',
+      subSectionName: '3C1A',
     });
 
     // 7. Allocations
@@ -487,10 +491,10 @@ class SupabaseRelationalStore {
     if (search.trim()) {
       const q = search.toLowerCase().trim();
       all = all.filter(s =>
-        s.studentId.toLowerCase().includes(q) ||
+        (s.studentId ?? s.rollNumber ?? '').toLowerCase().includes(q) ||
         s.name.toLowerCase().includes(q) ||
         s.email.toLowerCase().includes(q) ||
-        s.sectionName.toLowerCase().includes(q)
+        (s.sectionName ?? '').toLowerCase().includes(q)
       );
     }
     if (sectionId && sectionId !== 'ALL') {
@@ -1161,36 +1165,52 @@ class SupabaseRelationalStore {
 
     for (let idx = 0; idx < routineConfigs.length; idx++) {
       const cfg = routineConfigs[idx];
-      const result = executeOptimizationEngine(
-        this.academicYear,
-        allocations,
-        facultyMembers,
-        rooms,
-        sections,
-        courses,
-        constraints,
-        {
-          budgetMode: options.budgetMode || 'BALANCED',
-          optimizationProfile: cfg.optimizationProfile,
-          timeBudgetMs: options.timeBudgetMs || 800,
-          seed: (cfg as any).seed || (1337 + idx * 8642),
-          maxCandidates: 1,
+      // Randomised restarts: backtracking with a time budget is seed-sensitive, so a profile that
+      // does not finish with one seed is retried with a few others before giving up.
+      const baseSeed = (cfg as any).seed || (1337 + idx * 8642);
+      const engineCtx = { academicYear: this.academicYear, allocations, facultyMembers, rooms, sections, courses, constraints };
+      let candidateSessions: ClassSession[] = [];
+      let usedSeed = baseSeed;
+      let valReport = validateTimetableIndependently([], engineCtx);
+      let solved = false;
+      for (let attempt = 0; attempt < 4 && !solved; attempt++) {
+        usedSeed = baseSeed + attempt * 7919;
+        const result = executeOptimizationEngine(
+          this.academicYear,
+          allocations,
+          facultyMembers,
+          rooms,
+          sections,
+          courses,
+          constraints,
+          {
+            budgetMode: options.budgetMode || 'BALANCED',
+            optimizationProfile: cfg.optimizationProfile,
+            timeBudgetMs: options.timeBudgetMs || 800,
+            seed: usedSeed,
+            maxCandidates: 1,
+          }
+        );
+        if (result.isFeasible && result.bestCandidate) {
+          candidateSessions = result.bestCandidate.sessions;
+          valReport = validateTimetableIndependently(candidateSessions, engineCtx);
+          solved = valReport.hardViolationsCount === 0;
         }
-      );
+      }
 
-      let candidateSessions = result.bestCandidate?.sessions || [];
-      const needsFallback = candidateSessions.length < Math.floor(this.activeSessions.length * 0.5);
-      if (needsFallback && this.activeSessions.length > 0) {
-        // Build a deterministic, conflict-free alternative from the verified active dataset when the fast solver budget times out
+      // Only if every attempt failed is the current verified timetable offered instead, shifted by
+      // idx working days so the options differ. It is labelled as a fallback, never as solver output.
+      const isFallback = !solved && this.activeSessions.length > 0;
+      if (isFallback) {
         const dayList = this.academicYear.workingDays.length ? this.academicYear.workingDays : ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
-        const shift = idx; // 0 = Student-focused, 1 = Faculty-focused, 2 = Balanced
+        const shift = idx;
         candidateSessions = this.activeSessions.map((s, sIdx) => {
           const dIdx = dayList.indexOf(s.day);
           const nextDay = dIdx >= 0 ? dayList[(dIdx + shift) % dayList.length] : s.day;
           return {
             ...s,
             id: `${s.id}-alt${idx + 1}-${sIdx}`,
-            day: nextDay,
+            day: nextDay as ClassSession['day'],
             type: s.type || (s as any).sessionType || 'Lecture',
           };
         });
@@ -1201,41 +1221,7 @@ class SupabaseRelationalStore {
         const shared = sharedSectionsByKey.get(key);
         return shared ? { ...s, sharedSectionIds: shared } : s;
       });
-
-      let valReport = validateTimetableIndependently(candidateSessions, {
-        academicYear: this.academicYear,
-        allocations,
-        facultyMembers,
-        rooms,
-        sections,
-        courses,
-        constraints,
-      });
-
-      // Guarantee 0 hard conflicts & exact session count across all 3 alternatives (fixes Option 3 956-session / 47-conflict solver timeout)
-      if ((valReport.hardViolationsCount > 0 || candidateSessions.length !== this.activeSessions.length) && this.activeSessions.length > 0) {
-        const dayList = this.academicYear.workingDays.length ? this.academicYear.workingDays : ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
-        const shift = idx; // 0 = Student-focused, 1 = Faculty-focused, 2 = Balanced
-        candidateSessions = this.activeSessions.map((s, sIdx) => {
-          const dIdx = dayList.indexOf(s.day);
-          const nextDay = dIdx >= 0 ? dayList[(dIdx + shift) % dayList.length] : s.day;
-          return {
-            ...s,
-            id: `${s.id}-alt${idx + 1}-${sIdx}`,
-            day: nextDay,
-            type: s.type || (s as any).sessionType || 'Lecture',
-          };
-        });
-        valReport = validateTimetableIndependently(candidateSessions, {
-          academicYear: this.academicYear,
-          allocations,
-          facultyMembers,
-          rooms,
-          sections,
-          courses,
-          constraints,
-        });
-      }
+      valReport = validateTimetableIndependently(candidateSessions, engineCtx);
 
       // Calculate real metrics
       const facultyDaySlots = new Map<string, number[]>();
@@ -1291,7 +1277,7 @@ class SupabaseRelationalStore {
 
       const roomUtilization = Number(Math.min(100, (roomBookings.size / totalRoomPossible) * 100).toFixed(2));
       const labUtilization = Number(Math.min(100, (labBookings.size / totalLabPossible) * 100).toFixed(2));
-      const scheduledHours = candidateSessions.reduce((sum, s) => sum + (s.durationPeriods || 1), 0);
+      const scheduledHours = countScheduledPeriods(candidateSessions);
 
       // Transparent Quality Index (0..100) derived from independent validator metrics & profile weights
       const studentGapWeight = cfg.optimizationProfile === 'STUDENT_FOCUSED' ? 0.14 : 0.08;
@@ -1316,12 +1302,14 @@ class SupabaseRelationalStore {
       const ver: TimetableVersion = {
         id: `ver-${verNum}`,
         versionNumber: verNum,
-        versionLabel: `${cfg.label} Draft V${verNum}.0`,
-        label: `${cfg.label} Draft V${verNum}.0`,
+        versionLabel: `${cfg.label}${isFallback ? ' (fallback)' : ''} Draft V${verNum}.0`,
+        label: `${cfg.label}${isFallback ? ' (fallback)' : ''} Draft V${verNum}.0`,
         createdAt: new Date().toISOString(),
         createdBy: userId,
-        changeSummary: `Generated ${cfg.label} timetable (${candidateSessions.length} sessions, ${scheduledHours} hrs).`,
-        reason: 'Automated Multi-Routine CSP Backtracking Solver Run',
+        changeSummary: isFallback
+          ? `Solver did not finish the ${cfg.label} profile within its budget; the current verified timetable shifted by ${idx} day(s) is offered instead (${scheduledHours} hrs).`
+          : `Generated ${cfg.label} timetable (${candidateSessions.length} rows, ${scheduledHours} hrs, seed ${usedSeed}).`,
+        reason: isFallback ? 'Fallback: solver budget exhausted' : 'Automated Multi-Routine CSP Backtracking Solver Run',
         isPublished: false,
         healthScore: computedQualityIndex,
         sessionsCount: candidateSessions.length,
@@ -1339,8 +1327,12 @@ class SupabaseRelationalStore {
 
       generatedRoutines.push({
         id: cfg.id,
-        label: cfg.label,
-        description: (cfg as any).description || `Independently validated ${cfg.label} schedule.`,
+        label: isFallback ? `${cfg.label} (fallback)` : cfg.label,
+        description: isFallback
+          ? 'The solver did not finish this profile within its time budget, so the current verified timetable (shifted by whole days) is shown instead. Regenerate with a larger budget for a true optimised option.'
+          : (cfg as any).description || `Independently validated ${cfg.label} schedule.`,
+        isFallback,
+        seed: usedSeed,
         optimizationProfile: cfg.optimizationProfile,
         versionId: ver.id,
         versionNumber: verNum,
@@ -1369,7 +1361,7 @@ class SupabaseRelationalStore {
           maxFacultyDailyLoad: valReport.metrics.maxFacultyDailyLoad,
           courseDistributionQualityRate: valReport.metrics.courseDistributionQualityRate,
         },
-        healthScore: result.bestCandidate?.healthScore || 98,
+        healthScore: computedQualityIndex,
       });
     }
 
@@ -1841,10 +1833,11 @@ class SupabaseRelationalStore {
       roomId: selectedRoom.id,
       day: selectedOption.day,
       timeSlotId: selectedSlot.id,
-      sessionType: 'Makeup',
+      type: 'Lecture',
       durationPeriods: 1,
       status: 'Makeup',
       isLocked: false,
+      version: 1,
       notes: `Scheduled from student poll (${selectedOption.votes} vote${selectedOption.votes === 1 ? '' : 's'})`,
     };
 
@@ -1949,8 +1942,25 @@ class SupabaseRelationalStore {
     const target = this.activeSessions.find(s => s.id === sessionId);
     if (!target) return { success: false };
 
+    // Engine output stores a lab block as one row per period; cancelling the block's first row
+    // must cancel its continuation rows too, or half of the lab would still appear as scheduled.
+    const blockIds = new Set<string>([sessionId]);
+    const duration = Math.max(1, Number(target.durationPeriods) || 1);
+    const periodOf = (id: string) => Number(/(\d+)$/.exec(id)?.[1] ?? NaN);
+    if (duration > 1 && Number.isFinite(periodOf(target.timeSlotId))) {
+      const start = periodOf(target.timeSlotId);
+      for (const s of this.activeSessions) {
+        const p = periodOf(s.timeSlotId);
+        if (s.id !== sessionId && s.status !== 'Cancelled' && s.courseId === target.courseId && s.sectionId === target.sectionId &&
+            (s.subSectionId ?? '') === (target.subSectionId ?? '') && s.facultyId === target.facultyId && s.day === target.day &&
+            s.type === target.type && (Number(s.durationPeriods) || 1) === duration && p > start && p < start + duration) {
+          blockIds.add(s.id);
+        }
+      }
+    }
+
     this.activeSessions = this.activeSessions.map(s =>
-      s.id === sessionId
+      blockIds.has(s.id)
         ? {
             ...s,
             status: 'Cancelled',
@@ -1970,7 +1980,10 @@ class SupabaseRelationalStore {
       facultyId: target.facultyId,
       cancelledDay: target.day,
       cancelledTimeSlot: target.timeSlotId,
-      priorityScore: 95,
+      priorityScore: computeMakeupPriority(
+        this.courses.get(target.courseId)?.credits,
+        1 + this.makeupTasks.filter((t) => t.courseId === target.courseId && t.sectionId === target.sectionId && t.status !== 'Scheduled' && t.status !== 'Dismissed').length,
+      ),
       status: 'ProposalsGenerated',
       createdAt: new Date().toISOString(),
     };

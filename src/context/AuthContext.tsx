@@ -55,7 +55,7 @@ interface AuthContextType {
     authorizedWorkspaces?: WorkspaceType[];
     user?: AuthUser;
   }>;
-  register: (name: string, email: string, password: string, roleCode?: 'STUDENT' | 'FACULTY' | 'COORDINATOR') => Promise<{
+  register: (name: string, email: string, password: string, roleCode?: 'STUDENT' | 'FACULTY' | 'HOD') => Promise<{
     success: boolean;
     message: string;
     email?: string;
@@ -128,13 +128,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [authStatus, setAuthStatus] = useState<AuthLifecycleStatus>('AUTH_LOADING');
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
-  const [currentWorkspace, setCurrentWorkspace] = useState<WorkspaceType>('Student');
+  const [currentWorkspace, setCurrentWorkspace] = useState<WorkspaceType>(() => {
+    if (typeof window === 'undefined') return 'Student';
+    const slug = window.location.pathname.split('/').filter(Boolean)[0];
+    return ({ student: 'Student', cr: 'CR', faculty: 'Faculty', coordinator: 'Coordinator', hod: 'HOD', admin: 'Admin' } as Record<string, WorkspaceType>)[slug ?? ''] ?? 'Student';
+  });
   const [authorizedWorkspaces, setAuthorizedWorkspaces] = useState<WorkspaceType[]>(['Student']);
   const logoutRequestRef = useRef<Promise<void> | null>(null);
 
   const switchWorkspace = (ws: WorkspaceType) => {
-    const canUseHod = ws === 'HOD' && (authorizedWorkspaces.includes('HOD') || authorizedWorkspaces.includes('Coordinator'));
-    if (authorizedWorkspaces.includes(ws) || canUseHod) {
+    if (authorizedWorkspaces.includes(ws)) {
       setCurrentWorkspace(ws);
     }
   };
@@ -356,7 +359,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     name: string,
     email: string,
     password: string,
-    roleCode: 'STUDENT' | 'FACULTY' | 'COORDINATOR' = 'STUDENT'
+    roleCode: 'STUDENT' | 'FACULTY' | 'HOD' = 'STUDENT'
   ): Promise<{
     success: boolean;
     message: string;

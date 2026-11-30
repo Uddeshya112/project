@@ -15,7 +15,7 @@ test('Registration awaits admin approval and password-reset tokens stay private'
       email,
       password,
       name: 'Token Test User',
-      roleCode: 'STUDENT',
+      roleCode: 'FACULTY',
       department: 'CSED',
     }),
   });

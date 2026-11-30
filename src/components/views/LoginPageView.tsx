@@ -55,7 +55,7 @@ export function LoginPageView({ onSuccessLogin }: LoginPageViewProps) {
   const [regEmail, setRegEmail] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
-  const [regRoleCode, setRegRoleCode] = useState<'STUDENT' | 'FACULTY' | 'COORDINATOR'>('STUDENT');
+  const [regRoleCode, setRegRoleCode] = useState<'STUDENT' | 'FACULTY' | 'HOD'>('STUDENT');
   const [pendingApprovalEmail, setPendingApprovalEmail] = useState('');
   const [showRegPassword, setShowRegPassword] = useState(false);
   const [showRegConfirmPassword, setShowRegConfirmPassword] = useState(false);
@@ -668,15 +668,6 @@ export function LoginPageView({ onSuccessLogin }: LoginPageViewProps) {
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label htmlFor="reg-role" className="text-xs font-medium text-stone-700 dark:text-zinc-300 block">Request role</label>
-                <select id="reg-role" value={regRoleCode} onChange={event => setRegRoleCode(event.target.value as typeof regRoleCode)} disabled={isLoading} className="w-full rounded-xl border border-[#E5E2D9] bg-white px-3 py-2.5 text-xs text-stone-900 outline-none focus:border-[#8C1B2E] dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100">
-                  <option value="STUDENT">Student</option>
-                  <option value="FACULTY">Faculty</option>
-                  <option value="HOD">HOD (Head of Department)</option>
-                </select>
-                <p className="text-[10px] text-stone-500 dark:text-zinc-400">An Admin must approve the requested role before you can sign in.</p>
-              </div>
 
               {/* Password */}
               <div className="space-y-1.5">
@@ -822,7 +813,7 @@ export function LoginPageView({ onSuccessLogin }: LoginPageViewProps) {
                   className="h-full min-h-[88px] p-2.5 bg-white dark:bg-zinc-950 hover:bg-stone-50 dark:hover:bg-zinc-800 active:bg-stone-100 disabled:bg-stone-200 dark:disabled:bg-zinc-700 disabled:opacity-100 disabled:cursor-wait text-left border border-[#E5E2D9] dark:border-zinc-800 hover:border-stone-400 dark:hover:border-zinc-700 rounded-lg transition-all flex flex-col gap-0.5 group focus:outline-none focus-visible:ring-1 focus-visible:ring-[#8C1B2E] shadow-2xs lg:col-span-2"
                 >
                   <div className="flex items-center justify-between w-full">
-                    <span className="text-xs font-semibold text-stone-900 dark:text-zinc-200 group-hover:text-[#8C1B2E] dark:group-hover:text-white group-disabled:text-stone-800 dark:group-disabled:text-zinc-100 transition-colors">Continue as HOD (Scheduling)</span>
+                    <span className="text-xs font-semibold text-stone-900 dark:text-zinc-200 group-hover:text-[#8C1B2E] dark:group-hover:text-white group-disabled:text-stone-800 dark:group-disabled:text-zinc-100 transition-colors">Continue as Coordinator</span>
                     {demoRoleLoading === 'Coordinator' ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin text-stone-600 dark:text-zinc-200" />
                     ) : (
@@ -975,6 +966,16 @@ export function LoginPageView({ onSuccessLogin }: LoginPageViewProps) {
                     required
                   />
                 </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="reg-role" className="text-xs font-medium text-stone-700 dark:text-zinc-300 block">Request role</label>
+                <select id="reg-role" value={regRoleCode} onChange={event => setRegRoleCode(event.target.value as typeof regRoleCode)} disabled={isLoading} className="w-full rounded-xl border border-[#E5E2D9] bg-white px-3 py-2.5 text-xs text-stone-900 outline-none focus:border-[#8C1B2E] dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-100">
+                  <option value="STUDENT">Student</option>
+                  <option value="FACULTY">Faculty</option>
+                  <option value="HOD">HOD (Head of Department)</option>
+                </select>
+                <p className="text-[10px] text-stone-500 dark:text-zinc-400">{regRoleCode === 'STUDENT' ? 'Student accounts are activated immediately.' : 'An Admin must approve Faculty and HOD accounts before you can sign in.'}</p>
               </div>
 
               {/* Password */}

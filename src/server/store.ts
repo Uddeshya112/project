@@ -22,7 +22,7 @@ import type {
 import { INITIAL_ACADEMIC_YEAR, INITIAL_CONSTRAINTS, type StudentRecord } from '../lib/initialData';
 import { validateTimetableIndependently, validateProposedSessionMove, validateProposedSessionSwap } from '../lib/independentValidator';
 import { executeOptimizationEngine, type BudgetMode, type OptimizationProfile } from '../lib/optimizationEngine';
-import { findSelfHealingRecoverySlots, calculateHealthScore, checkHardConstraints } from '../lib/recoveryEngine';
+import { findSelfHealingRecoverySlots, calculateHealthScore, checkHardConstraints, computeMakeupPriority } from '../lib/recoveryEngine';
 import type { ExcelImportPreview } from '../lib/excelMasterService';
 import type { Db } from './db';
 import { HttpError, ValidationError, SPECS, clean, requireFields } from './validate';
@@ -342,7 +342,7 @@ export class TimetableStore {
     const q = search.toLowerCase().trim();
     if (q) {
       all = all.filter(
-        (s) => s.studentId.toLowerCase().includes(q) || s.name.toLowerCase().includes(q) || s.email.toLowerCase().includes(q) || s.sectionName.toLowerCase().includes(q),
+        (s) => (s.studentId ?? s.rollNumber ?? '').toLowerCase().includes(q) || s.name.toLowerCase().includes(q) || s.email.toLowerCase().includes(q) || (s.sectionName ?? '').toLowerCase().includes(q),
       );
     }
     if (sectionId && sectionId !== 'ALL') all = all.filter((s) => s.sectionId === sectionId || s.sectionName === sectionId);
@@ -943,9 +943,13 @@ export class TimetableStore {
       const g = groups.get(sectionId)!;
       students.set(`stu-${studentId}`, {
         id: `stu-${studentId}`,
+        rollNumber: studentId,
         studentId,
         name: text(s.name),
         email,
+        department: g.departmentId || '',
+        departmentId: g.departmentId,
+        batch: sub?.name ?? g.name,
         programCode: text(s.programCode) || g.program,
         batchYear: Number(s.batchYear) || g.batchYear,
         semester: g.semester,
@@ -1392,7 +1396,10 @@ export class TimetableStore {
       facultyId: target.facultyId,
       cancelledDay: target.day,
       cancelledTimeSlot: target.timeSlotId,
-      priorityScore: 95,
+      priorityScore: computeMakeupPriority(
+        this.courses.get(target.courseId)?.credits,
+        1 + this.makeupTasks.filter((t) => t.courseId === target.courseId && t.sectionId === target.sectionId && t.status !== 'Scheduled' && t.status !== 'Dismissed').length,
+      ),
       status: 'ProposalsGenerated',
       createdAt: new Date().toISOString(),
     };

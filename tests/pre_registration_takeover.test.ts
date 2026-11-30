@@ -16,7 +16,7 @@ test('Duplicate pending registration cannot replace the requested account passwo
       email: victimEmail,
       password: attackerPwd,
       name: 'Attacker Attempt',
-      roleCode: 'STUDENT',
+      roleCode: 'FACULTY',
       department: 'CSED',
     }),
   });
@@ -30,7 +30,7 @@ test('Duplicate pending registration cannot replace the requested account passwo
       email: victimEmail,
       password: victimPwd,
       name: 'Real Victim',
-      roleCode: 'STUDENT',
+      roleCode: 'FACULTY',
       department: 'CSED',
     }),
   });

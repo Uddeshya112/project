@@ -9,6 +9,14 @@ import { WorkspaceSelectionView } from './components/views/WorkspaceSelectionVie
 import { WorkspaceType } from './types';
 import { WorkspaceSkeleton } from './components/ui/SkeletonLoader';
 
+// The login screen resets the address bar to '/', so remember a deep link (e.g. a refreshed
+// /coordinator/timetable) before that happens and restore it once the session is known.
+const WORKSPACE_SLUGS: Record<string, WorkspaceType> = { student: 'Student', cr: 'CR', faculty: 'Faculty', coordinator: 'Coordinator', hod: 'HOD', admin: 'Admin' };
+const INITIAL_DEEP_LINK = typeof window !== 'undefined' && WORKSPACE_SLUGS[window.location.pathname.split('/').filter(Boolean)[0] ?? '']
+  ? window.location.pathname + window.location.search
+  : null;
+let deepLinkConsumed = false;
+
 function MainLayout() {
   const { authStatus, authorizedWorkspaces, switchWorkspace, logout } = useAuth();
   const [showLoginPage, setShowLoginPage] = useState(true);
@@ -24,6 +32,16 @@ function MainLayout() {
   const handleLoginSuccess = (incomingWorkspaces?: WorkspaceType[]) => {
     setShowLoginPage(false);
     const ws = incomingWorkspaces || authorizedWorkspaces;
+    const linkedWorkspace = INITIAL_DEEP_LINK && !deepLinkConsumed
+      ? WORKSPACE_SLUGS[INITIAL_DEEP_LINK.split('/').filter(Boolean)[0]]
+      : undefined;
+    deepLinkConsumed = true;
+    if (linkedWorkspace && ws?.includes(linkedWorkspace)) {
+      switchWorkspace(linkedWorkspace);
+      window.history.replaceState(null, '', INITIAL_DEEP_LINK!);
+      setShowWorkspacePicker(false);
+      return;
+    }
     if (ws && ws.length > 1) {
       setShowWorkspacePicker(true);
     } else {

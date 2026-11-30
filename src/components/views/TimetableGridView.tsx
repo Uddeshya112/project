@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useTimetable } from '../../context/TimetableContext';
 import { useAuth } from '../../context/AuthContext';
 import { TIME_SLOTS } from '../../lib/initialData';
-import { getGridCellRowSpan, isGridCellCoveredByLab } from '../../lib/timetableGridLayout';
+import { collapseExpandedBlocks, getGridCellRowSpan, isGridCellCoveredByLab } from '../../lib/timetableGridLayout';
 import { DayOfWeek, ClassSession } from '../../types';
 
 const downloadFile = (filename: string, mimeType: string, content: string) => {
@@ -146,12 +146,12 @@ export function TimetableGridView() {
   };
 
   // Filter sessions based on active mode
-  const filteredSessions = sessions.filter(s => {
+  const filteredSessions = collapseExpandedBlocks(sessions.filter(s => {
     if (filterMode === 'section') return s.sectionId === selectedSectionId || (Array.isArray((s as any).sharedSectionIds) && (s as any).sharedSectionIds.includes(selectedSectionId));
     if (filterMode === 'faculty') return s.facultyId === effectiveFacultyId;
     if (filterMode === 'room') return s.roomId === selectedRoomId;
     return true;
-  });
+  }));
 
   const handleCellClick = (session: ClassSession) => {
     setActiveSessionDetail(session);
