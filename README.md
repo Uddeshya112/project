@@ -24,7 +24,7 @@ flowchart TB
     H[HOD Portal & Timetable Generator]
     F[Faculty Portal]
     C[CR Portal]
-    S[Student Portal]
+    S[Student's Portal]
   end
 
   subgraph Edge["API Gateway & Real-Time Layer"]
